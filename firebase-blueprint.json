@@ -1,0 +1,243 @@
+{
+  "entities": {
+    "Firm": {
+      "title": "Firm",
+      "description": "A cooperative savings firm / sahayata nidhi holding monthly tiers, interest settings, and ownership metadata.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the firm or bachat group."
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR"],
+          "description": "ISO currency code for the firm ledger."
+        },
+        "savingsTiers": {
+          "type": "array",
+          "description": "Allowed preset monthly savings amounts in INR (1 to 6 numeric entries)."
+        },
+        "defaultInterestRate": {
+          "type": "number",
+          "description": "Optional monthly interest rate percentage on member withdrawals (0 to 24)."
+        },
+        "fyStartMonth": {
+          "type": "number",
+          "description": "Starting month of the financial year (1 to 12, typically 4 for April)."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the firm owner / treasurer."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the firm was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the firm was last updated."
+        }
+      },
+      "required": ["name", "currency", "savingsTiers", "defaultInterestRate", "fyStartMonth", "ownerId", "createdAt", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "A member (sadasya) participating in the firm's monthly savings and withdrawal pool. Phone PII is restricted to firm owner and admin.",
+      "type": "object",
+      "properties": {
+        "firmId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20,
+          "pattern": "^[0-9+\\-\\s]*$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["Member", "President", "Treasurer", "Secretary"]
+        },
+        "monthlyCommitment": {
+          "type": "number",
+          "description": "Agreed monthly saving amount in INR (1 to 1,000,000)."
+        },
+        "joinedDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "inactive"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["firmId", "ownerId", "memberCode", "name", "phone", "role", "monthlyCommitment", "joinedDate", "status", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "A financial ledger entry recording a deposit, withdrawal, repayment, interest payment, or dividend distribution with registered member name, interest terms, and voucher details.",
+      "type": "object",
+      "properties": {
+        "firmId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9\\-]*$"
+        },
+        "memberName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "enum": ["deposit", "withdrawal", "repayment", "interest", "dividend"]
+        },
+        "amount": {
+          "type": "number",
+          "description": "Transaction amount in INR (strictly > 0 and <= 10,000,000)."
+        },
+        "interestRate": {
+          "type": "number",
+          "description": "Monthly interest rate percentage applied to withdrawal (0 to 24)."
+        },
+        "dueDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 10,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$"
+        },
+        "receiptNo": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "handledBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "guarantorName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "month": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^\\d{4}-\\d{2}$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "paymentMode": {
+          "type": "string",
+          "enum": ["Cash", "UPI", "Bank Transfer"]
+        },
+        "referenceNo": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": ["completed", "voided"]
+        },
+        "recordedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["firmId", "ownerId", "memberId", "memberName", "type", "amount", "month", "date", "paymentMode", "referenceNo", "note", "status", "recordedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/firms/{firmId}": {
+      "schema": { "$ref": "#/entities/Firm" },
+      "description": "Root savings firm configuration and ownership record."
+    },
+    "/firms/{firmId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Member directory and private contact info for a firm."
+    },
+    "/firms/{firmId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Immutable-style financial ledger entries for deposits, withdrawals, repayments, interest, and dividends."
+    }
+  }
+}

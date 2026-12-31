@@ -1,0 +1,6 @@
+{
+  "name": "BachatFirm Ledger",
+  "description": "Monthly member savings, withdrawals, repayments, and complete financial ledger for cooperative savings firms.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,321 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Supports verified email (Google Sign-In) OR verified SMS mobile number (Phone OTP Auth)
+    function isVerifiedUser() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        (request.auth.token.phone_number is string && request.auth.token.phone_number.size() >= 8)
+      );
+    }
+
+    function hasPhoneToken() {
+      return isVerifiedUser() &&
+        request.auth.token.phone_number is string &&
+        request.auth.token.phone_number.size() >= 8;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'sandipnikum23@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isFirmOwner(firmId) {
+      return get(/databases/$(database)/documents/firms/$(firmId)).data.ownerId == request.auth.uid;
+    }
+
+    function isFirmMemberOwnerMatch(firmId) {
+      return isSignedIn() && (isFirmOwner(firmId) || isAdmin());
+    }
+
+    // Verified firm member signing in via registered mobile number (read-only transparency access)
+    function isReadOnlyFirmMember(firmId) {
+      return hasPhoneToken()
+        && ('memberPhones' in get(/databases/$(database)/documents/firms/$(firmId)).data)
+        && get(/databases/$(database)/documents/firms/$(firmId)).data.memberPhones is list
+        && request.auth.token.phone_number in get(/databases/$(database)/documents/firms/$(firmId)).data.memberPhones;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidFirm(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.currency == 'INR'
+        && data.savingsTiers is list && data.savingsTiers.size() >= 1 && data.savingsTiers.size() <= 6
+        && data.savingsTiers[0] is number && data.savingsTiers[0] > 0 && data.savingsTiers[0] <= 1000000
+        && data.defaultInterestRate is number && data.defaultInterestRate >= 0 && data.defaultInterestRate <= 24
+        && data.fyStartMonth is number && data.fyStartMonth >= 1 && data.fyStartMonth <= 12
+        && (!('whatsappGroupUrl' in data) || (
+          data.whatsappGroupUrl is string &&
+          data.whatsappGroupUrl.size() <= 200 &&
+          (data.whatsappGroupUrl == '' || data.whatsappGroupUrl.matches('^https://(chat\\.whatsapp\\.com|wa\\.me)/.*$'))
+        ))
+        && (!('maxWithdrawLimit' in data) || (data.maxWithdrawLimit is number && data.maxWithdrawLimit >= 0 && data.maxWithdrawLimit <= 10000000))
+        && (!('maxWithdrawPoolPercent' in data) || (data.maxWithdrawPoolPercent is number && data.maxWithdrawPoolPercent >= 0 && data.maxWithdrawPoolPercent <= 100))
+        && (!('memberPhones' in data) || (data.memberPhones is list && data.memberPhones.size() <= 60))
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, firmId) {
+      return data.firmId == firmId
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.memberCode is string && data.memberCode.size() >= 1 && data.memberCode.size() <= 20
+        && data.memberCode.matches('^[a-zA-Z0-9\\-]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.phone is string && data.phone.size() <= 20
+        && data.phone.matches('^[0-9+\\-\\s]*$')
+        && (!('phoneE164' in data) || (
+          data.phoneE164 is string &&
+          data.phoneE164.size() <= 16 &&
+          data.phoneE164.matches('^(\\+[0-9]{8,15})?$')
+        ))
+        && data.role in ['Member', 'President', 'Treasurer', 'Secretary']
+        && data.monthlyCommitment is number && data.monthlyCommitment > 0 && data.monthlyCommitment <= 1000000
+        && data.joinedDate is string && data.joinedDate.size() == 10
+        && data.joinedDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.status in ['active', 'inactive']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, firmId) {
+      return data.firmId == firmId
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.memberId is string && isValidId(data.memberId)
+        && data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 80
+        && (!('memberCode' in data) || (data.memberCode is string && data.memberCode.size() <= 20 && data.memberCode.matches('^[a-zA-Z0-9\\-]*$')))
+        && data.type in ['deposit', 'withdrawal', 'repayment', 'interest', 'dividend']
+        && data.amount is number && data.amount > 0 && data.amount <= 10000000
+        && (!('interestRate' in data) || (data.interestRate is number && data.interestRate >= 0 && data.interestRate <= 24))
+        && (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 10 && data.dueDate.matches('^(\\d{4}-\\d{2}-\\d{2})?$')))
+        && (!('receiptNo' in data) || (data.receiptNo is string && data.receiptNo.size() <= 40))
+        && (!('handledBy' in data) || (data.handledBy is string && data.handledBy.size() <= 80))
+        && (!('guarantorName' in data) || (data.guarantorName is string && data.guarantorName.size() <= 80))
+        && (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 120))
+        && (!('proofImage' in data) || (
+          data.proofImage is string &&
+          data.proofImage.size() <= 220000 &&
+          (data.proofImage == '' || data.proofImage.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+        ))
+        && data.month is string && data.month.size() == 7
+        && data.month.matches('^\\d{4}-\\d{2}$')
+        && data.date is string && data.date.size() == 10
+        && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.paymentMode in ['Cash', 'UPI', 'Bank Transfer']
+        && data.referenceNo is string && data.referenceNo.size() <= 60
+        && data.note is string && data.note.size() <= 200
+        && data.status in ['completed', 'voided']
+        && data.recordedBy is string && isValidId(data.recordedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Connection Probe (denied cleanly to verify reachability without exposing data) ---
+    match /test/connection {
+      allow read, write: if false;
+    }
+
+    // --- Admins Registry (read-only self-check; no client writes) ---
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    // --- Firms Collection ---
+    match /firms/{firmId} {
+      allow get: if isSignedIn()
+        && isValidId(firmId)
+        && (
+          existing().ownerId == request.auth.uid ||
+          isAdmin() ||
+          (hasPhoneToken() && 'memberPhones' in existing() && request.auth.token.phone_number in existing().memberPhones)
+        );
+
+      allow list: if isSignedIn()
+        && (
+          resource.data.ownerId == request.auth.uid ||
+          isAdmin() ||
+          (hasPhoneToken() && 'memberPhones' in resource.data && request.auth.token.phone_number in resource.data.memberPhones)
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(firmId)
+        && incoming().keys().hasAll(['name', 'currency', 'savingsTiers', 'defaultInterestRate', 'fyStartMonth', 'ownerId', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['name', 'currency', 'savingsTiers', 'defaultInterestRate', 'fyStartMonth', 'whatsappGroupUrl', 'maxWithdrawLimit', 'maxWithdrawPoolPercent', 'memberPhones', 'ownerId', 'createdAt', 'updatedAt'])
+        && isValidFirm(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(firmId)
+        && isValidFirm(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'savingsTiers', 'defaultInterestRate', 'fyStartMonth', 'whatsappGroupUrl', 'maxWithdrawLimit', 'maxWithdrawPoolPercent', 'memberPhones', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(firmId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+
+      // --- Members Subcollection (Master Gate + PII Isolation) ---
+      match /members/{memberId} {
+        allow get: if isSignedIn()
+          && isValidId(firmId)
+          && isValidId(memberId)
+          && (
+            existing().ownerId == request.auth.uid ||
+            isAdmin() ||
+            (hasPhoneToken() && 'phoneE164' in existing() && existing().phoneE164 == request.auth.token.phone_number)
+          );
+
+        allow list: if isSignedIn()
+          && (
+            resource.data.ownerId == request.auth.uid ||
+            isAdmin() ||
+            (hasPhoneToken() && 'phoneE164' in resource.data && resource.data.phoneE164 == request.auth.token.phone_number)
+          );
+
+        allow create: if isVerifiedUser()
+          && isValidId(firmId)
+          && isValidId(memberId)
+          && incoming().keys().hasAll(['firmId', 'ownerId', 'memberCode', 'name', 'phone', 'role', 'monthlyCommitment', 'joinedDate', 'status', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['firmId', 'ownerId', 'memberCode', 'name', 'phone', 'phoneE164', 'role', 'monthlyCommitment', 'joinedDate', 'status', 'createdAt', 'updatedAt'])
+          && isValidMember(incoming(), firmId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/firms/$(firmId))
+          && incoming().ownerId == get(/databases/$(database)/documents/firms/$(firmId)).data.ownerId
+          && isFirmMemberOwnerMatch(firmId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(firmId)
+          && isValidId(memberId)
+          && isValidMember(incoming(), firmId)
+          && incoming().firmId == existing().firmId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              existing().ownerId == request.auth.uid &&
+              isFirmOwner(firmId) &&
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'phoneE164', 'role', 'monthlyCommitment', 'memberCode', 'joinedDate', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              )
+            )
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(firmId)
+          && isValidId(memberId)
+          && (existing().ownerId == request.auth.uid || isAdmin())
+          && isFirmMemberOwnerMatch(firmId);
+      }
+
+      // --- Transactions Subcollection (Audit-Preserving Ledger) ---
+      match /transactions/{transactionId} {
+        allow get: if isSignedIn()
+          && isValidId(firmId)
+          && isValidId(transactionId)
+          && (
+            existing().ownerId == request.auth.uid ||
+            isAdmin() ||
+            isReadOnlyFirmMember(firmId)
+          );
+
+        allow list: if isSignedIn()
+          && (
+            resource.data.ownerId == request.auth.uid ||
+            isAdmin() ||
+            isReadOnlyFirmMember(firmId)
+          );
+
+        allow create: if isVerifiedUser()
+          && isValidId(firmId)
+          && isValidId(transactionId)
+          && incoming().keys().hasAll(['firmId', 'ownerId', 'memberId', 'memberCode', 'memberName', 'type', 'amount', 'interestRate', 'dueDate', 'receiptNo', 'handledBy', 'guarantorName', 'month', 'date', 'paymentMode', 'referenceNo', 'note', 'status', 'recordedBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['firmId', 'ownerId', 'memberId', 'memberCode', 'memberName', 'type', 'amount', 'interestRate', 'dueDate', 'receiptNo', 'handledBy', 'guarantorName', 'approvedBy', 'proofImage', 'month', 'date', 'paymentMode', 'referenceNo', 'note', 'status', 'recordedBy', 'createdAt', 'updatedAt'])
+          && isValidTransaction(incoming(), firmId)
+          && incoming().status == 'completed'
+          && incoming().recordedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/firms/$(firmId))
+          && incoming().ownerId == get(/databases/$(database)/documents/firms/$(firmId)).data.ownerId
+          && exists(/databases/$(database)/documents/firms/$(firmId)/members/$(incoming().memberId))
+          && isFirmMemberOwnerMatch(firmId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(firmId)
+          && isValidId(transactionId)
+          && isValidTransaction(incoming(), firmId)
+          && incoming().firmId == existing().firmId
+          && incoming().ownerId == existing().ownerId
+          && incoming().memberId == existing().memberId
+          && incoming().memberName == existing().memberName
+          && incoming().type == existing().type
+          && incoming().amount == existing().amount
+          && incoming().month == existing().month
+          && incoming().date == existing().date
+          && incoming().paymentMode == existing().paymentMode
+          && incoming().recordedBy == existing().recordedBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              existing().ownerId == request.auth.uid &&
+              isFirmOwner(firmId) &&
+              existing().status == 'completed' &&
+              (
+                // Action: Void transaction (terminal state transition)
+                (incoming().status == 'voided' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt'])) ||
+                // Action: Amend metadata while still completed
+                (incoming().status == 'completed' && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'referenceNo', 'dueDate', 'handledBy', 'guarantorName', 'approvedBy', 'proofImage', 'updatedAt']))
+              )
+            )
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(firmId)
+          && isValidId(transactionId)
+          && isAdmin();
+      }
+    }
+  }
+}
